@@ -1,0 +1,182 @@
+# Mystch Launcher - versao nao oficial, gratuita, baseada no Sunrise (via Starling 0.9.3).
+# Sunrise: https://github.com/sunrise-org/sunrise   Starling: https://github.com/starling-client/starling
+# Alteracoes sob PolyForm Shield 1.0.0 + Sunrise Additional Terms 1.0 (ver LICENSE do Starling).
+# Required Notice: Copyright The Sunrise contributors (https://github.com/sunrise-org/sunrise)
+name: Mystch Launcher
+on:
+  workflow_dispatch:
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: starling-client/starling
+          ref: v0.9.3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Aplicar a interface Mystch
+        run: |
+          cat > "$RUNNER_TEMP/patch.py" <<'FIM'
+          import re
+          from pathlib import Path
+
+          def sub(path, old, new):
+              p = Path(path)
+              s = p.read_text(encoding="utf-8")
+              assert s.count(old) == 1, f"{path}: trecho nao encontrado: {old[:60]!r}"
+              p.write_text(s.replace(old, new), encoding="utf-8", newline="")
+
+          C = "crates/sunrise-client/src"
+          P = C + "/ha_launcher/launcher_pages.rs"
+
+          # Cores do design
+          sub(C + "/android_control_theme.rs", "pub fn active_theme() -> ResolvedTheme {", """pub fn active_theme() -> ResolvedTheme {
+              let mut t = base_theme();
+              t.is_light = false;
+              t.bg_solid = color::hex(0x2E2C41, 255);
+              t.surface = color::hex(0x1B1930, 255);
+              t.surface_dim = color::hex(0x1B1930, 255);
+              t.surface_bright = color::hex(0x3A3755, 255);
+              t.surface_selected = color::hex(0x8B7CFF, 255);
+              t.border = color::hex(0x46436A, 255);
+              t.accent = color::hex(0x8B7CFF, 255);
+              t.accent_soft = color::hex(0x3A3468, 255);
+              t.on_accent = color::hex(0x0C0B14, 255);
+              t.text_primary = color::hex(0xF4F3FA, 255);
+              t.text_muted = color::hex(0xC9C6DD, 255);
+              t
+          }
+
+          fn base_theme() -> ResolvedTheme {""")
+
+          # Fundo, menu magenta e nome (sem o logo do projeto original)
+          sub(P, "ui.draw_theme_background(0.0, 0.0, w, h, &active_th);", """ui.rounded(0.0, 0.0, w, h, 0.0, active_th.bg_solid);
+                  let rail_w = if w < 560.0 { 136.0 } else { 184.0 };
+                  ui.rounded(0.0, 0.0, rail_w, h, 0.0, color::hex(0x9E2A85, 255));""")
+          sub(P, "ui.sunrise_logo(18.0, 12.0, 28.0);", "")
+          sub(P, 'ui.text(Face::SemiBold, 16.0, 54.0, 10.0, my3_text(), "Starling");',
+                 'ui.text(Face::SemiBold, 20.0, 18.0, 10.0, my3_text(), "Mystch");')
+          sub(P, """            54.0,
+                      30.0,
+                      my3_muted(),
+                      &fitted_version,""", """            18.0,
+                      34.0,
+                      my3_muted(),
+                      &fitted_version,""")
+          sub(P, "let fg = if selected { my3_text() } else { my3_muted() };",
+                 "let fg = if selected { my3_on_accent() } else { my3_text() };")
+
+          # Tela inicial: titulo, tres cards e botao JOGAR
+          p = Path(P)
+          s = p.read_text(encoding="utf-8")
+          a = s.index("let card_y = 66.0 + slide_y;")
+          b = s.index("let is_launching = self.launching;", a)
+          home = """let card_y = 110.0 + slide_y;
+                          ui.text(
+                              Face::SemiBold,
+                              28.0,
+                              content_x,
+                              64.0 + slide_y,
+                              my3_text(),
+                              "Pronto pra jogar",
+                          );
+                          let card_w = (content_w - 24.0) / 3.0;
+                          let cards = [
+                              ("Vers\\u{e3}o", "Java 26.3".to_string()),
+                              ("Renderizador", self.catalog.config.renderer.label().to_string()),
+                              ("Controles", "Toque".to_string()),
+                          ];
+                          for (i, (title, value)) in cards.iter().enumerate() {
+                              let x = content_x + i as f32 * (card_w + 12.0);
+                              ui.rounded(x, card_y, card_w, 66.0, 14.0, my3_surface());
+                              let value = ui.fit_text(Face::SemiBold, 15.0, value, card_w - 20.0);
+                              ui.text(Face::Regular, 11.0, x + 10.0, card_y + 12.0, my3_muted(), title);
+                              ui.text(Face::SemiBold, 15.0, x + 10.0, card_y + 34.0, my3_text(), &value);
+                          }
+
+                          let btn_y = (h - 104.0).max(card_y + 76.0);
+                          let play_w = (content_w - 146.0).max(150.0);
+                          """
+          p.write_text(s[:a] + home + s[b:], encoding="utf-8", newline="")
+
+          s = p.read_text(encoding="utf-8")
+          a = s.index("let is_launching = self.launching;")
+          b = s.index("} else if page == Page::Skins {", a)
+          blk = s[a:b].replace("46.0", "56.0").replace('"Play Minecraft 26.3"', '"JOGAR"') \
+              .replace('"Set up Starling"', '"PREPARAR JOGO"').replace('"Try again"', '"TENTAR DE NOVO"') \
+              .replace('"Starting Starling\u2026"', '"Abrindo o jogo..."').replace('"Opening setup\u2026"', '"Preparando..."') \
+              .replace('content_w > 390.0 && !is_launching', '!is_launching') \
+              .replace('format!("Profile {} v"', 'format!("Perfil {} v"')
+          p.write_text(s[:a] + blk + s[b:], encoding="utf-8", newline="")
+
+          # Rodape: tira o Discord e mostra o credito exigido pela licenca
+          s = p.read_text(encoding="utf-8")
+          s, n = re.subn(r'button\(\s*&mut ui,\s*&mut self\.targets,\s*\[w - 218\.0[^\]]*\],\s*"Discord",\s*Action::Discord,\s*false,\s*\);\s*', "", s)
+          assert n == 1, "botao Discord"
+          s, n = re.subn(r'\[w - 118\.0, h - 38\.0, 92\.0, 28\.0\],\s*"GitHub",', '[w - 196.0, h - 38.0, 170.0, 28.0],\n                    "Baseado no Sunrise",', s)
+          assert n == 1, "botao GitHub"
+          p.write_text(s, encoding="utf-8", newline="")
+          sub(C + "/ha_launcher/platform.rs", 'open_url("https://github.com/starling-client/starling")',
+              'open_url("https://github.com/sunrise-org/sunrise")')
+
+          # Menu em portugues
+          for old, new in [("Play", "In\u00edcio"), ("Packs", "Texturas"), ("Installed", "Instalados"), ("Settings", "Ajustes")]:
+              shown = {"Packs": "Resource Pack"}.get(old, old)
+              sub(C + "/ha_launcher/catalog.rs", f'Self::{old} => "{shown}",', f'Self::{old} => "{new}",')
+
+          # Nao oferecer atualizacao do app original
+          sub("crates/sunrise-client-gameplay/src/game/starling/update_offer.rs",
+              "fn check(current: &str) -> Result<Option<Release>, String> {",
+              "fn check(current: &str) -> Result<Option<Release>, String> {\n    return Ok(None);\n    #[allow(unreachable_code)]")
+
+          # Nome, ID e icone M
+          B = "packaging/android/build_apk.py"
+          sub(B, 'APPLICATION_ID = "io.github.juanluci.starling"', 'APPLICATION_ID = "io.github.mystch.launcher"')
+          sub(B, 'LABEL = "Starling"', 'LABEL = "Mystch Launcher"')
+          R = Path("packaging/android/res")
+          (R / "drawable").mkdir(exist_ok=True)
+          (R / "drawable/mystch_m.xml").write_text('''<vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#8B7CFF" android:pathData="M30,76V32H41L54,52L67,32H78V76H68V50L54,70L40,50V76Z"/>
+          </vector>
+          ''')
+          sub(R / "mipmap-anydpi-v26/ic_launcher.xml", "@mipmap/ic_launcher_foreground", "@drawable/mystch_m")
+          x = R / "values/ic_launcher_background.xml"
+          s, n = re.subn(r"#[0-9A-Fa-f]{6,8}", "#1B1930", x.read_text(encoding="utf-8"))
+          assert n >= 1
+          x.write_text(s, encoding="utf-8")
+          print("Patch aplicado")
+          FIM
+          python3 "$RUNNER_TEMP/patch.py"
+          git add -A
+          git -c user.name=mystch -c user.email=mystch@users.noreply.github.com commit -qm "Mystch Launcher"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Android SDK e NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "build-tools;35.0.0" "platforms;android-36" "ndk;28.2.13676358" > /dev/null
+      - name: Rust
+        run: |
+          bash tools/ci/rustup_install.sh --profile minimal --component rust-src --target aarch64-linux-android
+          cargo install cargo-ndk --version 3.5.4 --locked
+      - name: Preparar o jogo
+        run: |
+          staged=$(python3 tools/prebuilt_game.py stage "$RUNNER_TEMP/staging" --widen | tail -1)
+          rsync -a --delete --exclude .git --exclude target "$staged/" ./
+          grep -q "Pronto pra jogar" crates/sunrise-client/src/ha_launcher/launcher_pages.rs
+          python3 tools/android_native_sdk.py prepare
+      - name: Compilar o APK arm64
+        env:
+          RUSTFLAGS: -C prefer-dynamic
+        run: python3 packaging/android/build_apk.py --abi arm64-v8a --profile quick
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MystchLauncher-arm64
+          path: target/android/*.apk
+          if-no-files-found: error
